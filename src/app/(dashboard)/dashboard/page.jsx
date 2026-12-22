@@ -7,8 +7,10 @@ import DataTable from "@/components/DataTable";
 import ProviderChip from "@/components/ProviderChip";
 import { getConnections } from "@/services/activityService";
 import ConnectionCard from "@/components/ConnectionCard";
-import { getStatus } from "@/services/integrationService";
+import { cancelTakeover, confirmTakeover, getStatus } from "@/services/integrationService";
 import { useToast } from "@/context/ToastContext";
+import { useConfirm } from "@/context/ConfirmContext";
+import { errorMessage } from "@/services/api";
 
 const providers = {
   hubspot: { name: "HubSpot", logo: "H", color: "#ff7a59" },
@@ -51,6 +53,7 @@ export default function DashboardPage() {
   const router = useRouter();
   const [state, setState] = useState({ hubspot: { loading: true }, pipedrive: { loading: true } });
   const toast = useToast();
+  const confirm = useConfirm();
   const [connections, setConnections] = useState({ rows: [], loading: true });
 
   const loadConnections = useCallback(async () => {
@@ -75,7 +78,37 @@ export default function DashboardPage() {
   useEffect(() => {
     // Result of the OAuth redirect back from HubSpot / Pipedrive
     const params = new URLSearchParams(window.location.search);
-    if (params.get("connected")) {
+    const takeoverProvider = params.get("takeover");
+    const pendingId = params.get("pending");
+    if (takeoverProvider && pendingId && providers[takeoverProvider]) {
+      const providerName = providers[takeoverProvider].name;
+      const selected = params.get("selected") || "the selected account";
+      const current = params.get("current") || "the currently connected account";
+      const owner = params.get("owner") || "another user";
+      router.replace("/dashboard");
+      (async () => {
+        const approved = await confirm({
+          title: `Take over ${providerName}?`,
+          message: `${selected} is selected in ${providerName}. ${current} is currently connected by ${owner}. Confirming replaces that connection with the selected account and disconnects it from ${owner}.`,
+          confirmText: "Take over",
+          cancelText: "Cancel",
+          danger: true,
+        });
+        try {
+          if (approved) {
+            await confirmTakeover(takeoverProvider, pendingId);
+            toast.success(`${providerName} account connected successfully`);
+          } else {
+            await cancelTakeover(takeoverProvider, pendingId);
+            toast.info(`${providerName} connection was cancelled`);
+          }
+          await load(takeoverProvider);
+          await loadConnections();
+        } catch (err) {
+          toast.error(errorMessage(err));
+        }
+      })();
+    } else if (params.get("connected")) {
       toast.success(`${providers[params.get("connected")]?.name} account connected successfully`);
     } else if (params.get("error")) {
       toast.error(`${providers[params.get("error")]?.name} connection failed: ${params.get("message") || "unknown error"}`);
@@ -84,7 +117,7 @@ export default function DashboardPage() {
 
     Object.keys(providers).forEach(load);
     loadConnections();
-  }, [load, loadConnections, router, toast]);
+  }, [confirm, load, loadConnections, router, toast]);
 
   return (
     <Box>

@@ -21,22 +21,7 @@ export default function ConnectionCard({ provider, name, logo, color, loading, c
   const handleConnect = async () => {
     setBusy(true);
     try {
-      let res;
-      try {
-        res = await getConnectUrl(provider);
-      } catch (err) {
-        if (err.response?.status !== 409 || !err.response?.data?.takeoverRequired) throw err;
-        const owner = err.response.data.owner;
-        const approved = await confirm({
-          title: `Take over ${name}?`,
-          message: `${name} is already connected by ${owner}. If you continue, it will be disconnected from that user and connected to your account.`,
-          confirmText: "Take over",
-          cancelText: "Cancel",
-          danger: true,
-        });
-        if (!approved) return;
-        res = await getConnectUrl(provider, { takeover: true });
-      }
+      const res = await getConnectUrl(provider);
       window.location.href = res.data.url; // go to the provider's auth page
     } catch (err) {
       toast.error(errorMessage(err));

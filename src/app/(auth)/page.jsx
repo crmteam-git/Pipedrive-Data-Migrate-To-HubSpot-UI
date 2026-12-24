@@ -38,7 +38,7 @@ export default function LoginPage() {
         <Stack spacing={2}>
           <TextField label="Email" name="email" type="email" required value={form.email} onChange={onChange} />
           <PasswordField label="Password" name="password" required value={form.password} onChange={onChange} />
-          <MuiLink component={Link} href="/forgot-password" variant="body2" sx={{ alignSelf: "flex-end", mt: "-4px !important" }}>
+          <MuiLink component={Link} href="/forgot-password" variant="body2" sx={{ alignSelf: "flex-end" }}>
             Forgot password?
           </MuiLink>
           <Button type="submit" variant="contained" size="large" disabled={loading}>

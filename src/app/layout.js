@@ -3,7 +3,7 @@ import Providers from "./providers";
 
 export const metadata = {
   title: "Pipedrive Migrate",
-  description: "Migrate your HubSpot data to Pipedrive",
+  description: "Migrate your Pipedrive data to HubSpot",
 };
 
 export default function RootLayout({ children }) {

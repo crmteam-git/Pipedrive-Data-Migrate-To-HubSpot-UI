@@ -19,7 +19,7 @@ export default function ObjectsStep({ objects, setObjects, pdObjects, hsObjects 
   const changeTarget = async (i, hsId) => {
     const o = objects[i];
     if (o.fields.length && !(await confirm({ title: "Change HubSpot object?", message: `This clears the ${o.fields.length} field mappings of ${o.pipedriveLabel}.`, confirmText: "Change", danger: true }))) return;
-    update(i, { hubspotObject: hsId, hubspotLabel: hsObjects.find((h) => h.id === hsId)?.label, fields: [] });
+    update(i, { hubspotObject: hsId, hubspotLabel: hsObjects.find((h) => h.id === hsId)?.label, fields: [], pipelines: [] });
   };
 
   const removeMapping = async (i) => {
@@ -38,6 +38,9 @@ export default function ObjectsStep({ objects, setObjects, pdObjects, hsObjects 
   const supportsMatchPolicy = (pdId, hsId) =>
     (pdId === "persons" && hsId === "contacts") ||
     (pdId === "organizations" && hsId === "companies");
+
+  // Attachments only go to HubSpot Files, and nothing else does
+  const targetsFor = (pdId) => hsObjects.filter((h) => (h.id === "files") === (pdId === "files"));
 
   const add = () => {
     const pd = pdObjects.find((p) => p.id === draft.pd);
@@ -85,7 +88,7 @@ export default function ObjectsStep({ objects, setObjects, pdObjects, hsObjects 
                   <TableCell><ArrowForwardRounded color="primary" fontSize="small" /></TableCell>
                   <TableCell>
                     <TextField select value={o.hubspotObject} onChange={(e) => changeTarget(i, e.target.value)} sx={{ minWidth: 200 }}>
-                      {hsObjects.map((h) => (
+                      {targetsFor(o.pipedriveObject).map((h) => (
                         <MenuItem key={h.id} value={h.id}>{h.label}{h.custom ? " (custom)" : ""}</MenuItem>
                       ))}
                     </TextField>
@@ -104,7 +107,7 @@ export default function ObjectsStep({ objects, setObjects, pdObjects, hsObjects 
                       </TextField>
                     ) : (
                       <Typography variant="body2" color="text.secondary">
-                        Create once; update by Pipedrive ID later
+                        {o.pipedriveObject === "files" ? "Copied once, then attached to its records" : "Create once; update by Pipedrive ID later"}
                       </Typography>
                     )}
                   </TableCell>
@@ -129,11 +132,11 @@ export default function ObjectsStep({ objects, setObjects, pdObjects, hsObjects 
         <DialogContent>
           <Stack spacing={2} sx={{ pt: 1 }}>
             {!unmappedPd.length && <Alert severity="info">Every Pipedrive object already has a mapping. Remove a mapping first to make that source object available here.</Alert>}
-            <TextField select disabled={!unmappedPd.length} label="Pipedrive object" value={draft.pd} onChange={(e) => setDraft({ ...draft, pd: e.target.value })}>
+            <TextField select disabled={!unmappedPd.length} label="Pipedrive object" value={draft.pd} onChange={(e) => setDraft({ ...draft, pd: e.target.value, hs: targetsFor(e.target.value).some((h) => h.id === draft.hs) ? draft.hs : "" })}>
               {unmappedPd.map((p) => <MenuItem key={p.id} value={p.id}>{p.label}</MenuItem>)}
             </TextField>
             <TextField select label="HubSpot object" value={draft.hs} onChange={(e) => setDraft({ ...draft, hs: e.target.value })}>
-              {hsObjects.map((h) => <MenuItem key={h.id} value={h.id}>{h.label}{h.custom ? " (custom)" : ""}</MenuItem>)}
+              {targetsFor(draft.pd).map((h) => <MenuItem key={h.id} value={h.id}>{h.label}{h.custom ? " (custom)" : ""}</MenuItem>)}
             </TextField>
             {supportsMatchPolicy(draft.pd, draft.hs) && (
               <TextField

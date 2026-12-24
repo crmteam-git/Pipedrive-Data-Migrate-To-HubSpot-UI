@@ -3,14 +3,17 @@
 import { useEffect, useMemo, useState } from "react";
 import { useParams, useRouter } from "next/navigation";
 import {
-  Alert, Box, Button, Chip, CircularProgress, Link, MenuItem, Paper, Stack, Table, TableBody, TableCell, TableHead,
+  Alert, Box, Button, Chip, CircularProgress, LinearProgress, Link, MenuItem, Paper, Stack, Table, TableBody, TableCell, TableHead,
   TableRow, TextField, Typography,
 } from "@mui/material";
-import { ArrowBackRounded, AutoAwesomeRounded, OpenInNewRounded } from "@mui/icons-material";
+import { ArrowBackRounded, AutoAwesomeRounded, OpenInNewRounded, ReplayRounded } from "@mui/icons-material";
 import DataTable from "@/components/DataTable";
 import { JOB_STATUS } from "@/components/migration/RunStep";
-import { getMigration, getMigrationRecords } from "@/services/migrationService";
+import { getMigration, getMigrationRecords, retryMigration } from "@/services/migrationService";
 import { errorMessage } from "@/services/api";
+import { useToast } from "@/context/ToastContext";
+
+const ACTIVE = ["queued", "running"];
 
 const ACTION = {
   created: { label: "Created", color: "success" },
@@ -19,7 +22,7 @@ const ACTION = {
 };
 
 // HubSpot object type ids for record links; custom objects already use their "2-..." id
-const HS_TYPE = { contacts: "0-1", companies: "0-2", deals: "0-3", tickets: "0-5", products: "0-7", line_items: "0-8" };
+const HS_TYPE = { contacts: "0-1", companies: "0-2", deals: "0-3", tickets: "0-5", products: "0-7", line_items: "0-8", projects: "0-970" };
 const hubspotUrl = (portalId, object, id) => {
   const type = HS_TYPE[object] || (/^2-\d+$/.test(object) ? object : null);
   return type && portalId ? `https://app.hubspot.com/contacts/${portalId}/record/${type}/${id}` : null;
@@ -31,20 +34,43 @@ export default function MigrationDetailsPage() {
   const [job, setJob] = useState(null);
   const [records, setRecords] = useState({ rows: [], portalId: null, loading: true });
   const [error, setError] = useState("");
+  const [retrying, setRetrying] = useState(false);
+  const toast = useToast();
   const [filter, setFilter] = useState({ object: "", action: "" });
 
   useEffect(() => {
-    (async () => {
+    let stopped = false;
+    let timer;
+    // Loads the run and, while it is still going, refreshes it every 2 seconds
+    const load = async () => {
       try {
-        const [j, r] = await Promise.all([getMigration(id), getMigrationRecords(id)]);
+        const j = await getMigration(id);
+        const r = await getMigrationRecords(id);
+        if (stopped) return;
         setJob(j.data.data);
         setRecords({ rows: r.data.data, portalId: r.data.portalId, loading: false });
+        if (ACTIVE.includes(j.data.data.status)) timer = setTimeout(load, 2000);
       } catch (err) {
+        if (stopped) return;
         setError(errorMessage(err));
         setRecords((x) => ({ ...x, loading: false }));
       }
-    })();
+    };
+    load();
+    return () => { stopped = true; clearTimeout(timer); };
   }, [id]);
+
+  const retry = async () => {
+    setRetrying(true);
+    try {
+      const res = await retryMigration(id);
+      toast.success("Retry started for the failed records");
+      router.push(`/migration-history/${res.data.data._id}`);
+    } catch (err) {
+      toast.error(errorMessage(err));
+      setRetrying(false);
+    }
+  };
 
   const labels = useMemo(
     () => Object.fromEntries((job?.progress || []).map((p) => [p.pipedriveObject, `${p.pipedriveLabel} → ${p.hubspotLabel}`])),
@@ -88,6 +114,9 @@ export default function MigrationDetailsPage() {
   if (!job) return <Box sx={{ display: "flex", justifyContent: "center", py: 10 }}><CircularProgress /></Box>;
 
   const sum = (k) => job.progress.reduce((n, p) => n + (p[k] || 0), 0);
+  const running = ACTIVE.includes(job.status);
+  const failedCount = sum("failed");
+  const canRetry = !running && (failedCount > 0 || job.status === "failed" || job.progress.some((p) => p.status === "failed"));
 
   return (
     <Stack spacing={3}>
@@ -96,11 +125,19 @@ export default function MigrationDetailsPage() {
         <Stack direction="row" spacing={1.5} sx={{ alignItems: "center", flexWrap: "wrap" }}>
           <Typography variant="h4">Migration details</Typography>
           <Chip label={JOB_STATUS[job.status]?.label || job.status} color={JOB_STATUS[job.status]?.color || "default"} />
+          {canRetry && (
+            <Button variant="contained" onClick={retry} disabled={retrying} sx={{ ml: "auto !important" }}
+              startIcon={retrying ? <CircularProgress size={18} color="inherit" /> : <ReplayRounded />}>
+              {retrying ? "Starting..." : failedCount ? `Retry failed records (${failedCount})` : "Retry failed"}
+            </Button>
+          )}
         </Stack>
         <Typography color="text.secondary">
           Started {new Date(job.createdAt).toLocaleString()}
           {job.finishedAt ? ` · finished ${new Date(job.finishedAt).toLocaleString()}` : ""}
+          {job.retryOf && <> · <Link component="button" type="button" onClick={() => router.push(`/migration-history/${job.retryOf}`)} sx={{ verticalAlign: "baseline" }}>Retry of an earlier run</Link></>}
         </Typography>
+        {running && <LinearProgress sx={{ mt: 2, height: 6, borderRadius: 3 }} />}
       </Box>
 
       {job.message && <Alert severity={job.status === "failed" ? "error" : "info"}>{job.message}</Alert>}
@@ -144,11 +181,11 @@ export default function MigrationDetailsPage() {
         emptyText="No records were created or updated in this run. Unchanged records are counted above but not listed."
         toolbar={
           <>
-            <TextField select label="Object" value={filter.object} onChange={(e) => setFilter({ ...filter, object: e.target.value })} sx={{ width: 220 }}>
+            <TextField select label="Object" value={filter.object} onChange={(e) => setFilter({ ...filter, object: e.target.value })} slotProps={{ select: { displayEmpty: true }, inputLabel: { shrink: true } }} sx={{ width: 220 }}>
               <MenuItem value="">All</MenuItem>
               {job.progress.map((p) => <MenuItem key={p.pipedriveObject} value={p.pipedriveObject}>{labels[p.pipedriveObject]}</MenuItem>)}
             </TextField>
-            <TextField select label="Result" value={filter.action} onChange={(e) => setFilter({ ...filter, action: e.target.value })} sx={{ width: 140 }}>
+            <TextField select label="Result" value={filter.action} onChange={(e) => setFilter({ ...filter, action: e.target.value })} slotProps={{ select: { displayEmpty: true }, inputLabel: { shrink: true } }} sx={{ width: 140 }}>
               <MenuItem value="">All</MenuItem>
               {Object.entries(ACTION).map(([k, a]) => <MenuItem key={k} value={k}>{a.label}</MenuItem>)}
             </TextField>

@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { Box, Chip, Typography } from "@mui/material";
 import DataTable from "@/components/DataTable";
@@ -55,6 +55,7 @@ export default function DashboardPage() {
   const toast = useToast();
   const confirm = useConfirm();
   const [connections, setConnections] = useState({ rows: [], loading: true });
+  const handledTakeover = useRef(null);
 
   const loadConnections = useCallback(async () => {
     try {
@@ -81,15 +82,14 @@ export default function DashboardPage() {
     const takeoverProvider = params.get("takeover");
     const pendingId = params.get("pending");
     if (takeoverProvider && pendingId && providers[takeoverProvider]) {
+      if (handledTakeover.current === pendingId) return;
+      handledTakeover.current = pendingId;
       const providerName = providers[takeoverProvider].name;
-      const selected = params.get("selected") || "the selected account";
-      const current = params.get("current") || "the currently connected account";
-      const owner = params.get("owner") || "another user";
       router.replace("/dashboard");
       (async () => {
         const approved = await confirm({
-          title: `Take over ${providerName}?`,
-          message: `${selected} is selected in ${providerName}. ${current} is currently connected by ${owner}. Confirming replaces that connection with the selected account and disconnects it from ${owner}.`,
+          title: "Account already connected",
+          message: `This account is already connected by another user. Do you want to take over the ${providerName} connection?`,
           confirmText: "Take over",
           cancelText: "Cancel",
           danger: true,
@@ -122,7 +122,7 @@ export default function DashboardPage() {
   return (
     <Box>
       <Typography variant="h5">Dashboard</Typography>
-      <Typography color="text.secondary" sx={{ mb: 3 }}>Connect both accounts to migrate from HubSpot to Pipedrive</Typography>
+      <Typography color="text.secondary" sx={{ mb: 3 }}>Connect both accounts to migrate from Pipedrive to HubSpot</Typography>
 
       <Box sx={{ display: "grid", gap: 3, gridTemplateColumns: { xs: "1fr", md: "1fr 1fr" } }}>
         {Object.entries(providers).map(([key, p]) => (

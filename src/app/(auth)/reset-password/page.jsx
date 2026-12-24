@@ -46,7 +46,7 @@ export default function ResetPasswordPage() {
   return (
     <AuthLayout title="Reset password" subtitle="Choose a new password for your account">
         <form onSubmit={submit}>
-          <Stack spacing={2}>
+          <Stack spacing={2.5}>
             <PasswordField label="New password" name="password" required value={form.password} onChange={onChange}
               helperText="At least 6 characters" slotProps={{ htmlInput: { minLength: 6 } }} />
             <PasswordField label="Confirm new password" name="confirm" required value={form.confirm} onChange={onChange} />

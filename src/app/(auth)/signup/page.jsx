@@ -13,7 +13,7 @@ import { useToast } from "@/context/ToastContext";
 export default function SignupPage() {
   const { signup } = useAuth();
   const router = useRouter();
-  const [form, setForm] = useState({ name: "", email: "", password: "" });
+  const [form, setForm] = useState({ firstName: "", lastName: "", email: "", password: "" });
   const toast = useToast();
   const [loading, setLoading] = useState(false);
 
@@ -33,10 +33,13 @@ export default function SignupPage() {
   };
 
   return (
-    <AuthLayout title="Create account" subtitle="Start moving your HubSpot data to Pipedrive">
+    <AuthLayout title="Create account" subtitle="Start moving your Pipedrive data to HubSpot">
       <form onSubmit={submit}>
-        <Stack spacing={2}>
-          <TextField label="Full name" name="name" required value={form.name} onChange={onChange} />
+        <Stack spacing={2.5}>
+          <Stack direction={{ xs: "column", sm: "row" }} spacing={{ xs: 2.5, sm: 2 }}>
+            <TextField label="First name" name="firstName" autoComplete="given-name" required value={form.firstName} onChange={onChange} />
+            <TextField label="Last name (optional)" name="lastName" autoComplete="family-name" value={form.lastName} onChange={onChange} />
+          </Stack>
           <TextField label="Email" name="email" type="email" required value={form.email} onChange={onChange} />
           <PasswordField
             label="Password" name="password" required value={form.password} onChange={onChange}

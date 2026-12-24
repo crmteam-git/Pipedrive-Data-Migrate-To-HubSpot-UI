@@ -30,7 +30,7 @@ export default function ForgotPasswordPage() {
   return (
     <AuthLayout title="Forgot password" subtitle="Enter your email and we'll send you a reset link">
       <form onSubmit={submit}>
-        <Stack spacing={2}>
+        <Stack spacing={2.5}>
           <TextField label="Email" type="email" required value={email} onChange={(e) => setEmail(e.target.value)} />
           <Button type="submit" variant="contained" size="large" disabled={loading}>
             {loading ? "Sending..." : "Send reset link"}

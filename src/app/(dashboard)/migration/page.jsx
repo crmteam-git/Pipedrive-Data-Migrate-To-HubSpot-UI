@@ -13,7 +13,7 @@ import RunStep from "@/components/migration/RunStep";
 import { useToast } from "@/context/ToastContext";
 import { useConfirm } from "@/context/ConfirmContext";
 import { errorMessage } from "@/services/api";
-import { getHubspotObjects, getMapping, getPipedriveObjects, resetMapping, saveMapping } from "@/services/mappingService";
+import { getHubspotObjects, getMapping, getPipedriveObjects, getPipelines, resetMapping, saveMapping } from "@/services/mappingService";
 import { cancelMigration, getMigration, listMigrations, previewMigration, startMigration } from "@/services/migrationService";
 
 const STEPS = ["Select objects", "Map fields", "Select data", "Migrate"];
@@ -30,6 +30,7 @@ export default function MigrationPage() {
   const [pdObjects, setPdObjects] = useState([]);
   const [hsObjects, setHsObjects] = useState([]);
   const [saving, setSaving] = useState(false);
+  const [focusObject, setFocusObject] = useState(null); // { id } of the tab to open in "Map fields"
   const [filters, setFilters] = useState({ dateField: "add_time", from: "", to: "", objects: [] });
   const [preview, setPreview] = useState(null);
   const [previewing, setPreviewing] = useState(false);
@@ -109,12 +110,32 @@ export default function MigrationPage() {
     }
   };
 
+  // Every Pipedrive stage needs a HubSpot stage before the migration can go on
+  const pipelinesReady = async () => {
+    setSaving(true);
+    try {
+      const { data } = (await getPipelines()).data;
+      const bad = data.find((d) => d.error || d.unmapped.length);
+      if (!bad) return true;
+      setFocusObject({ id: bad.pipedriveObject });
+      if (bad.error) toast.error(bad.error);
+      else toast.warning(`Choose a HubSpot stage for: ${bad.unmapped.slice(0, 5).join(", ")}${bad.unmapped.length > 5 ? "..." : ""}`);
+      return false;
+    } catch (err) {
+      toast.error(errorMessage(err));
+      return false;
+    } finally {
+      setSaving(false);
+    }
+  };
+
   const next = async () => {
     if (step === 0 && !objects.some((o) => o.enabled)) return toast.warning("Turn on at least one object to migrate");
     if (step <= 1) {
       if (!(await persist())) return;
       if (step === 1) {
-        const empty = objects.filter((o) => o.enabled && !o.fields.length);
+        if (!(await pipelinesReady())) return;
+        const empty = objects.filter((o) => o.enabled && !o.fields.length && o.pipedriveObject !== "files");
         if (empty.length) toast.warning(`No fields mapped for ${empty.map((o) => o.pipedriveLabel).join(", ")}`);
         const enabledIds = objects.filter((o) => o.enabled).map((o) => o.pipedriveObject);
         setFilters((f) => ({ ...f, objects: f.objects.filter((id) => enabledIds.includes(id)).length ? f.objects.filter((id) => enabledIds.includes(id)) : enabledIds }));
@@ -215,7 +236,7 @@ export default function MigrationPage() {
       </Paper>
 
       {step === 0 && <ObjectsStep objects={objects} setObjects={setObjects} pdObjects={pdObjects} hsObjects={hsObjects} />}
-      {step === 1 && <FieldsStep objects={objects} setObjects={setObjects} />}
+      {step === 1 && <FieldsStep objects={objects} setObjects={setObjects} focusObject={focusObject} />}
       {step === 2 && <DataStep objects={objects} filters={filters} setFilters={setFilters} preview={preview} previewing={previewing} onPreview={runPreview} onFiltersChange={() => setPreview(null)} />}
       {step === 3 && (
         <RunStep

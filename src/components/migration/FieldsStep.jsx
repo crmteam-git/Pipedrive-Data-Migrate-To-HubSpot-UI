@@ -2,16 +2,24 @@
 
 import { useCallback, useEffect, useMemo, useState } from "react";
 import {
-  Box, Button, Chip, IconButton, Paper, Stack, Tab, Table, TableBody, TableCell, TableContainer, TableHead,
+  Alert, Box, Button, Chip, IconButton, Paper, Stack, Tab, Table, TableBody, TableCell, TableContainer, TableHead,
   TableRow, Tabs, Tooltip, Typography,
 } from "@mui/material";
 import { AddRounded, ArrowForwardRounded, AutoAwesomeRounded, DeleteOutlineRounded, EditOutlined } from "@mui/icons-material";
 import AddFieldDialog from "./AddFieldDialog";
 import AiSuggestDialog from "./AiSuggestDialog";
+import PipelineSection from "./PipelineSection";
+import { fillPipelines } from "./pipelineMatch";
 import { useToast } from "@/context/ToastContext";
 import { useConfirm } from "@/context/ConfirmContext";
 import { errorMessage } from "@/services/api";
-import { aiSuggest, getHubspotFields, getPipedriveFields } from "@/services/mappingService";
+import { aiSuggest, getHubspotFields, getPipedriveFields, getPipelines } from "@/services/mappingService";
+
+// Set by the "Pipelines and stages" section, so not offered as ordinary fields
+const PIPELINE_PROPS = ["pipeline", "dealstage", "hs_pipeline", "hs_pipeline_stage"];
+const PIPELINE_SOURCES = ["deals", "projects"];
+const PIPELINE_TARGETS = ["deals", "projects", "tickets"];
+const usesPipelines = (o) => PIPELINE_SOURCES.includes(o.pipedriveObject) && PIPELINE_TARGETS.includes(o.hubspotObject);
 
 const SOURCE_CHIP = {
   default: { label: "Default", color: "primary" },
@@ -20,7 +28,7 @@ const SOURCE_CHIP = {
 };
 
 /** Step 2: field mapping for each enabled object pair, with AI suggestions. */
-export default function FieldsStep({ objects, setObjects }) {
+export default function FieldsStep({ objects, setObjects, focusObject }) {
   const toast = useToast();
   const confirm = useConfirm();
   const enabled = objects.map((o, i) => ({ o, i })).filter(({ o }) => o.enabled);
@@ -29,6 +37,37 @@ export default function FieldsStep({ objects, setObjects }) {
   const [dialog, setDialog] = useState(null); // "add" | "edit" | "ai"
   const [editing, setEditing] = useState(null); // field mapping being edited
   const [ai, setAi] = useState({ loading: false, suggestions: [] });
+
+  const [pipes, setPipes] = useState({}); // pipedriveObject -> { pipedrive, hubspot, error? }
+  const [pipesLoading, setPipesLoading] = useState(false);
+
+  // Live pipelines and stages of both accounts; same-named ones are matched right away
+  const loadPipes = useCallback(async () => {
+    setPipesLoading(true);
+    try {
+      const { data } = (await getPipelines()).data;
+      setPipes(Object.fromEntries(data.map((d) => [d.pipedriveObject, d])));
+      setObjects((list) => list.map((o) => {
+        const d = data.find((x) => x.pipedriveObject === o.pipedriveObject && !x.error);
+        return d ? { ...o, pipelines: fillPipelines(o.pipelines, d.pipedrive, d.hubspot) } : o;
+      }));
+    } catch (err) {
+      const error = errorMessage(err);
+      setPipes(Object.fromEntries(PIPELINE_SOURCES.map((id) => [id, { pipedrive: [], hubspot: [], error }])));
+    } finally {
+      setPipesLoading(false);
+    }
+  }, [setObjects]);
+
+  useEffect(() => { loadPipes(); }, [loadPipes]);
+
+  // Open the tab that still needs a choice
+  useEffect(() => {
+    if (!focusObject) return;
+    const i = objects.filter((o) => o.enabled).findIndex((o) => o.pipedriveObject === focusObject.id);
+    if (i >= 0) setTab(i);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [focusObject]);
 
   const sel = enabled[Math.min(tab, enabled.length - 1)];
   const current = sel?.o;
@@ -56,7 +95,8 @@ export default function FieldsStep({ objects, setObjects }) {
   const loading = current && (cache[`pd:${current.pipedriveObject}`] === "loading" || cache[`hs:${current.hubspotObject}`] === "loading");
 
   const freePd = useMemo(() => pdFields.filter((f) => !current?.fields.some((m) => m.pipedriveField === f.name)), [pdFields, current]);
-  const freeHs = useMemo(() => hsFields.filter((f) => !current?.fields.some((m) => m.hubspotProperty === f.name)), [hsFields, current]);
+  const freeHs = useMemo(() => hsFields.filter((f) => !current?.fields.some((m) => m.hubspotProperty === f.name)
+    && !(current && usesPipelines(current) && PIPELINE_PROPS.includes(f.name))), [hsFields, current]);
 
   const setFields = (fields) => {
     const next = objects.map((o, i) => (i === sel.i ? { ...o, fields } : o));
@@ -141,6 +181,21 @@ export default function FieldsStep({ objects, setObjects }) {
       </Tabs>
 
       <Box sx={{ p: 2.5 }}>
+        {usesPipelines(current) && (
+          <PipelineSection
+            pair={current}
+            options={pipes[current.pipedriveObject]}
+            loading={pipesLoading}
+            onReload={loadPipes}
+            onChange={(pipelines) => setObjects(objects.map((o, i) => (i === sel.i ? { ...o, pipelines } : o)))}
+          />
+        )}
+        {current.pipedriveObject === "files" ? (
+          <Alert severity="info">
+            Nothing to map here. Every Pipedrive file is copied to the &ldquo;Pipedrive attachments&rdquo; folder in HubSpot Files as a private file.
+            Files linked to a migrated deal, contact, company or lead are also attached to that HubSpot record.
+          </Alert>
+        ) : <>
         <Stack direction="row" sx={{ justifyContent: "space-between", alignItems: "center", mb: 1.5, flexWrap: "wrap", gap: 1 }}>
           <Typography variant="subtitle1" fontWeight={600}>
             Pipedrive {current.pipedriveLabel} → HubSpot {current.hubspotLabel}
@@ -209,6 +264,7 @@ export default function FieldsStep({ objects, setObjects }) {
         <Typography variant="caption" color="text.secondary" sx={{ display: "block", mt: 1.5 }}>
           {loading ? "Loading fields..." : `${freePd.length} Pipedrive fields and ${freeHs.length} changeable HubSpot properties are still unmapped.`}
         </Typography>
+        </>}
       </Box>
 
       <AddFieldDialog

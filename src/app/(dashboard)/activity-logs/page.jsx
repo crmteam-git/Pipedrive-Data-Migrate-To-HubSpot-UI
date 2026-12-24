@@ -96,14 +96,14 @@ export default function ActivityLogsPage() {
         emptyText="No activity yet. Connect an account from the dashboard."
         toolbar={
           <>
-            <TextField select label="CRM" value={filters.provider} onChange={(e) => setFilters({ ...filters, provider: e.target.value })} sx={{ width: 140 }}>
+            <TextField select label="CRM" value={filters.provider} onChange={(e) => setFilters({ ...filters, provider: e.target.value })} slotProps={{ select: { displayEmpty: true }, inputLabel: { shrink: true } }} sx={{ width: 140 }}>
               <MenuItem value="">All</MenuItem>
               <MenuItem value="hubspot">HubSpot</MenuItem>
               <MenuItem value="pipedrive">Pipedrive</MenuItem>
               <MenuItem value="migration">Migration</MenuItem>
               <MenuItem value="mapping">Mapping</MenuItem>
             </TextField>
-            <TextField select label="Action" value={filters.action} onChange={(e) => setFilters({ ...filters, action: e.target.value })} sx={{ width: 170 }}>
+            <TextField select label="Action" value={filters.action} onChange={(e) => setFilters({ ...filters, action: e.target.value })} slotProps={{ select: { displayEmpty: true }, inputLabel: { shrink: true } }} sx={{ width: 170 }}>
               <MenuItem value="">All</MenuItem>
               {Object.entries(ACTIONS).map(([key, a]) => <MenuItem key={key} value={key}>{a.label}</MenuItem>)}
             </TextField>
